@@ -1,0 +1,178 @@
+From fa3d1b07c28e7a49980a204063c754dc072b6059 Mon Sep 17 00:00:00 2001
+From: Riccardo Mazzarini <me@noib3.dev>
+Date: Tue, 1 Dec 2026 12:46:20 +0800
+Subject: [PATCH 2/3] wifi: brcmfmac: only use the RSSI_DELTA join preference
+ if the firmware has it
+
+brcmfmac sets default join preferences, RSSI_DELTA with a 5GHz boost
+followed by RSSI, at startup and whenever it connects without a BSS
+selection from userspace. It also advertises
+NL80211_BSS_SELECT_ATTR_RSSI_ADJUST, which it maps to RSSI_DELTA.
+
+Apple's firmware implements the RSSI and BAND join preferences but not
+RSSI_DELTA: it answers BCME_ERROR to any join_pref with an RSSI_DELTA
+entry, for every band and gain. brcmfmac then logs
+
+  brcmf_c_set_joinpref_default: Set join_pref error (-52)
+
+at startup and on each connection, the firmware keeps its own join
+preferences, and an RSSI_ADJUST request from userspace is accepted but
+never applied.
+
+Detect RSSI_DELTA support by setting the default join preferences during
+feature detection, which also sets them on firmware that has it. On
+firmware without it, leave the firmware's own join preferences in place and
+don't advertise RSSI_ADJUST.
+
+The firmware's answers were observed with Apple's firmware for the BCM4388
+of an M4 Mac mini, on a downstream kernel with support for that chip. The
+same join_pref error has been reported on an M2 Max MacBook Pro, with
+Apple's firmware for the BCM4387.
+---
+ .../broadcom/brcm80211/brcmfmac/cfg80211.c    | 22 ++++++++++++++++---
+ .../broadcom/brcm80211/brcmfmac/common.c      | 12 +++-------
+ .../broadcom/brcm80211/brcmfmac/common.h      |  2 +-
+ .../broadcom/brcm80211/brcmfmac/feature.c     |  7 ++++++
+ .../broadcom/brcm80211/brcmfmac/feature.h     |  5 ++++-
+ 5 files changed, 34 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+index 03d0221..50a28d9 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+@@ -2114,6 +2114,20 @@ enum nl80211_auth_type brcmf_war_auth_type(struct brcmf_if *ifp,
+ 	return type;
+ }
+ 
++static void brcmf_set_join_pref_default(struct brcmf_if *ifp)
++{
++	struct brcmf_pub *drvr = ifp->drvr;
++	int err;
++
++	/* Firmware without RSSI_DELTA keeps its own join preferences. */
++	if (!brcmf_feat_is_enabled(ifp, BRCMF_FEAT_JOIN_PREF_RSSI_DELTA))
++		return;
++
++	err = brcmf_c_set_joinpref_default(ifp);
++	if (err)
++		bphy_err(drvr, "Set join_pref error (%d)\n", err);
++}
++
+ static void brcmf_set_join_pref(struct brcmf_if *ifp,
+ 				struct cfg80211_bss_selection *bss_select)
+ {
+@@ -2130,7 +2144,7 @@ static void brcmf_set_join_pref(struct brcmf_if *ifp,
+ 
+ 	switch (bss_select->behaviour) {
+ 	case __NL80211_BSS_SELECT_ATTR_INVALID:
+-		brcmf_c_set_joinpref_default(ifp);
++		brcmf_set_join_pref_default(ifp);
+ 		return;
+ 	case NL80211_BSS_SELECT_ATTR_BAND_PREF:
+ 		join_pref_params[i].type = BRCMF_JOIN_PREF_BAND;
+@@ -7891,8 +7905,10 @@ static int brcmf_setup_wiphy(struct wiphy *wiphy, struct brcmf_if *ifp)
+ 	if (!brcmf_feat_is_enabled(ifp, BRCMF_FEAT_MFP))
+ 		wiphy->n_cipher_suites--;
+ 	wiphy->bss_select_support = BIT(NL80211_BSS_SELECT_ATTR_RSSI) |
+-				    BIT(NL80211_BSS_SELECT_ATTR_BAND_PREF) |
+-				    BIT(NL80211_BSS_SELECT_ATTR_RSSI_ADJUST);
++				    BIT(NL80211_BSS_SELECT_ATTR_BAND_PREF);
++	if (brcmf_feat_is_enabled(ifp, BRCMF_FEAT_JOIN_PREF_RSSI_DELTA))
++		wiphy->bss_select_support |=
++			BIT(NL80211_BSS_SELECT_ATTR_RSSI_ADJUST);
+ 
+ 	wiphy->bss_param_support = WIPHY_BSS_PARAM_AP_ISOLATE;
+ 
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/common.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/common.c
+index e3a9ca5..3868f65 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/common.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/common.c
+@@ -78,11 +78,9 @@ MODULE_PARM_DESC(ignore_probe_fail, "always succeed probe for debugging");
+ static struct brcmfmac_platform_data *brcmfmac_pdata;
+ struct brcmf_mp_global_t brcmf_mp_global;
+ 
+-void brcmf_c_set_joinpref_default(struct brcmf_if *ifp)
++int brcmf_c_set_joinpref_default(struct brcmf_if *ifp)
+ {
+-	struct brcmf_pub *drvr = ifp->drvr;
+ 	struct brcmf_join_pref_params join_pref_params[2];
+-	int err;
+ 
+ 	/* Setup join_pref to select target by RSSI (boost on 5GHz) */
+ 	join_pref_params[0].type = BRCMF_JOIN_PREF_RSSI_DELTA;
+@@ -94,10 +92,8 @@ void brcmf_c_set_joinpref_default(struct brcmf_if *ifp)
+ 	join_pref_params[1].len = 2;
+ 	join_pref_params[1].rssi_gain = 0;
+ 	join_pref_params[1].band = 0;
+-	err = brcmf_fil_iovar_data_set(ifp, "join_pref", join_pref_params,
+-				       sizeof(join_pref_params));
+-	if (err)
+-		bphy_err(drvr, "Set join_pref error (%d)\n", err);
++	return brcmf_fil_iovar_data_set(ifp, "join_pref", join_pref_params,
++					sizeof(join_pref_params));
+ }
+ 
+ static int brcmf_c_download(struct brcmf_if *ifp, u16 flag,
+@@ -409,8 +405,6 @@ int brcmf_c_preinit_dcmds(struct brcmf_if *ifp)
+ 		goto done;
+ 	}
+ 
+-	brcmf_c_set_joinpref_default(ifp);
+-
+ 	/* Setup default scan channel time */
+ 	err = brcmf_fil_cmd_int_set(ifp, BRCMF_C_SET_SCAN_CHANNEL_TIME,
+ 				    BRCMF_DEFAULT_SCAN_CHANNEL_TIME);
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/common.h b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/common.h
+index 3bdb698..d98248b 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/common.h
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/common.h
+@@ -61,7 +61,7 @@ struct brcmf_mp_device {
+ 	} bus;
+ };
+ 
+-void brcmf_c_set_joinpref_default(struct brcmf_if *ifp);
++int brcmf_c_set_joinpref_default(struct brcmf_if *ifp);
+ 
+ struct brcmf_mp_device *brcmf_get_module_param(struct device *dev,
+ 					       enum brcmf_bus_type bus_type,
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.c
+index 81cad83..c85744b 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.c
+@@ -366,6 +366,13 @@ int brcmf_feat_attach(struct brcmf_pub *drvr)
+ 
+ 	brcmf_feat_iovar_int_get(ifp, BRCMF_FEAT_FWSUP, "sup_wpa");
+ 
++	/* Not all firmware implements the RSSI_DELTA join preference of the
++	 * default join preferences. Apple's firmware answers BCME_ERROR rather
++	 * than BCME_UNSUPPORTED, so any error counts.
++	 */
++	if (!brcmf_c_set_joinpref_default(ifp))
++		ifp->drvr->feat_flags |= BIT(BRCMF_FEAT_JOIN_PREF_RSSI_DELTA);
++
+ 	err = brcmf_fil_iovar_data_get(ifp, "join_ver", &join_ver, sizeof(join_ver));
+ 	if (!err) {
+ 		u16 ver = le16_to_cpu(join_ver.join_ver_major);
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.h b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.h
+index be271ca..25bf96e 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.h
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/feature.h
+@@ -36,6 +36,8 @@
+  * EVENT_MSGS_EXT: Event messages extension
+  * JOIN_V1: Version 1 join struct
+  * GCMP: GCMP Cipher suite support
++ * JOIN_PREF_RSSI_DELTA: RSSI_DELTA join preference, used by the default
++ *	join preferences
+  */
+ #define BRCMF_FEAT_LIST \
+ 	BRCMF_FEAT_DEF(MBSS) \
+@@ -64,7 +66,8 @@
+ 	BRCMF_FEAT_DEF(PMKID_V3) \
+ 	BRCMF_FEAT_DEF(SAE_EXT) \
+ 	BRCMF_FEAT_DEF(EVENT_MSGS_EXT) \
+-	BRCMF_FEAT_DEF(GCMP)
++	BRCMF_FEAT_DEF(GCMP) \
++	BRCMF_FEAT_DEF(JOIN_PREF_RSSI_DELTA)
+ 
+ /*
+  * Quirks:

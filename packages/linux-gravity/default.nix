@@ -96,6 +96,22 @@ let
       patch = "${gravity-packages}/kernel/${name}";
     }))
   ];
+
+  # Fixes for Apple's Wi-Fi firmware in brcmfmac, applied after Gravity's
+  # patches. The first two are backports of patches for mainline Linux, and
+  # the third, for Asahi's code, needs the second. A patch goes once the pinned
+  # Gravity kernel has it.
+  brcmfmacPatches =
+    map
+      (name: {
+        inherit name;
+        patch = ./patches/${name}.patch;
+      })
+      [
+        "brcmfmac-verify-p2p-support"
+        "brcmfmac-join-pref-rssi-delta"
+        "brcmfmac-join-pref-rssi-delta-bw40"
+      ];
 in
 linuxManualConfig (
   removeAttrs args [
@@ -113,7 +129,7 @@ linuxManualConfig (
     src = gravity-linux;
     configfile = writeText "linux-gravity-${version}.config" (lib.concatStringsSep "\n" lines + "\n");
     config = parsedConfig;
-    kernelPatches = gravityPatches ++ args.kernelPatches or [ ];
+    kernelPatches = gravityPatches ++ brcmfmacPatches ++ args.kernelPatches or [ ];
     extraMeta = {
       branch = lib.versions.majorMinor version;
       description = "Gravity Linux's kernel for the Apple M4 Mac mini";
