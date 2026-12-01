@@ -87,9 +87,13 @@ let
     USB_XHCI_HCD = yes;
   };
 
-  # The Kconfig defaults that arm64's defconfig turns off and Fedora's
-  # configuration keeps on.
-  defconfigOffConfig = with lib.kernel; {
+  # The Kconfig defaults that arm64's defconfig changes and Fedora's
+  # configuration keeps.
+  kconfigDefaultConfig = with lib.kernel; {
+    # arm64's defconfig picks SHMBRIDGE, the mode in which the qcom_scm and
+    # qcom_tzmem modules depend on each other, and depmod rejects the cycle.
+    QCOM_TZMEM_MODE_GENERIC = yes;
+
     BT_LE = yes;
     CORE_DUMP_DEFAULT_ELF_HEADERS = yes;
     DVB_NET = yes;
@@ -270,7 +274,7 @@ buildLinux (
     structuredExtraConfig = lib.mapAttrs (_: lib.mkForce) (
       fedoraAppleConfig
       // builtinSubsystemConfig
-      // defconfigOffConfig
+      // kconfigDefaultConfig
       // gravityConfig
       // excludedFeatureConfig
       // nixConfig
