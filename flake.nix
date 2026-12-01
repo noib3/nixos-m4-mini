@@ -58,7 +58,6 @@
           src = inputs.gravity-bootloader;
         };
         mk-m1n1-boot-bin = final.callPackage ./packages/mk-m1n1-boot-bin.nix { };
-        fetch-gravity-kernel-config = final.callPackage ./packages/fetch-gravity-kernel-config.nix { };
       };
 
       nixosModules.default = import ./modules { overlay = self.overlays.default; };
@@ -80,7 +79,6 @@
       };
 
       packages.${darwinSystem} = {
-        inherit (darwinPkgs) fetch-gravity-kernel-config;
         mini-vm = self.nixosConfigurations.mini-vm.config.system.build.vm;
       };
 
@@ -88,10 +86,6 @@
         mini-vm = {
           type = "app";
           program = "${self.packages.${darwinSystem}.mini-vm}/bin/run-mini-vm";
-        };
-        fetch-gravity-kernel-config = {
-          type = "app";
-          program = lib.getExe darwinPkgs.fetch-gravity-kernel-config;
         };
       };
 

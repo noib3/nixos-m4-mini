@@ -19,15 +19,18 @@
       "console=tty0"
     ];
 
-    # Gravity's configuration builds the Apple platform, storage, display and
-    # USB drivers into the kernel, and drops the SoC families NixOS's default
-    # initrd modules are for.
+    # The kernel builds the Apple platform, storage, display and USB drivers in,
+    # and drops the SoC families NixOS's default initrd modules are for. The
+    # generic HID and USB HID drivers are modules, and keyboards at the initrd's
+    # prompts need them.
     boot.initrd.includeDefaultModules = false;
     boot.initrd.availableKernelModules = [
       "vfat"
       "nls_cp437"
       "nls_iso8859-1"
       "usb-storage"
+      "hid_generic"
+      "usbhid"
     ];
 
     # m1n1 only decompresses gzip and xz payloads.
