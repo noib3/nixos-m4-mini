@@ -10,6 +10,7 @@
     ./esp.nix
     ./initrd-bluetooth.nix
     ./initrd-ssh.nix
+    ./wifi.nix
     # TODO(fedora): remove with the module once Gravity's Fedora is deleted.
     ./fedora-grub.nix
   ];
