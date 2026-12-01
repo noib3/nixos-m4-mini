@@ -22,6 +22,17 @@ in
   # The Bluetooth keyboard types the LUKS passphrase.
   hardware.m4mini.initrdBluetooth.enable = true;
 
+  # Announces the mini as mini.local on the local network.
+  services.avahi = {
+    enable = true;
+    nssmdns4 = true;
+    openFirewall = true;
+    settings.publish = {
+      disable-publishing = false;
+      publish-addresses = true;
+    };
+  };
+
   services.openssh = {
     enable = true;
     settings.PasswordAuthentication = false;
