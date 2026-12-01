@@ -85,14 +85,6 @@ let
         exit 0
       fi
 
-      # TODO(fedora): remove once Gravity's Fedora is deleted. The first
-      # boot.bin NixOS replaces is Gravity's, kept as boot.bin.fedora for good,
-      # while boot.bin.prev only holds the previous generation.
-      if [ -e "$esp/m1n1/boot.bin" ] && [ ! -e "$esp/m1n1/boot.bin.fedora" ] \
-        && ! grep -a -q 'chosen.bootargs=init=/nix/store/' "$esp/m1n1/boot.bin"; then
-        cp "$esp/m1n1/boot.bin" "$esp/m1n1/boot.bin.fedora"
-      fi
-
       if [ -e "$esp/m1n1/boot.bin" ]; then
         mv "$esp/m1n1/boot.bin" "$esp/m1n1/boot.bin.prev"
       fi
