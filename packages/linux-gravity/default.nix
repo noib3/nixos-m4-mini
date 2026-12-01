@@ -83,6 +83,9 @@ let
     HID = yes;
     I2C = yes;
     LEDS_CLASS = yes;
+    # The power switch of PCIe port 0, which the Wi-Fi and Bluetooth chip is
+    # on, is a regulator-fixed in the device tree.
+    REGULATOR_FIXED_VOLTAGE = yes;
     USB4 = yes;
     USB_XHCI_HCD = yes;
   };
