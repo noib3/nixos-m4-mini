@@ -3,7 +3,8 @@
 # the gzipped kernel, the gzipped initrd, and a `chosen.bootargs=` line m1n1
 # copies into the device tree's /chosen node as the kernel command line. The
 # initrd is the system's, or the optional INITRD argument, which must be a single
-# gzip stream.
+# gzip stream. DEVICE_TREE is a path relative to SYSTEM's dtbs directory, or an
+# absolute path.
 {
   writeShellApplication,
   coreutils,
@@ -28,8 +29,13 @@ writeShellApplication {
     out=$4
     initrd=''${5:-$system/initrd}
 
-    if [ ! -f "$system/dtbs/$dtb" ]; then
-      echo "mk-m1n1-boot-bin: $system has no device tree $dtb" >&2
+    case "$dtb" in
+      /*) ;;
+      *) dtb=$system/dtbs/$dtb ;;
+    esac
+
+    if [ ! -f "$dtb" ]; then
+      echo "mk-m1n1-boot-bin: there is no device tree $dtb" >&2
       exit 1
     fi
 
@@ -49,7 +55,7 @@ writeShellApplication {
 
     {
       cat "$m1n1"
-      cat "$system/dtbs/$dtb"
+      cat "$dtb"
       gzip -n -c "$system/kernel"
       cat "$initrd"
       printf 'chosen.bootargs=%s\n' "$bootargs"

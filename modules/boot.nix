@@ -1,8 +1,9 @@
 # Boots the system straight from m1n1, without U-Boot or an EFI bootloader.
 # Each generation's kernel, initrd and command line go into m1n1/boot.bin on
 # the EFI system partition, and the boot.bin it replaces is kept as
-# m1n1/boot.bin.prev. The initrd in boot.bin carries boot.initrd.secrets,
-# appended when boot.bin is written.
+# m1n1/boot.bin.prev. The initrd in boot.bin carries boot.initrd.secrets, and
+# the device tree the radios' calibration from the EFI system partition, both
+# added when boot.bin is written.
 {
   config,
   lib,
@@ -21,6 +22,7 @@ let
     runtimeInputs = with pkgs; [
       coreutils
       diffutils
+      dtc
       gnugrep
       gzip
       util-linux
@@ -47,8 +49,36 @@ let
       ${config.system.build.initialRamdiskSecretAppender}/bin/append-initrd-secrets "$tmp/initrd"
       gzip -d -c "$tmp/initrd" | gzip -n -c > "$tmp/initrd.gz"
 
+      cp "$system/dtbs/"${lib.escapeShellArg cfg.deviceTree} "$tmp/device-tree.dtb"
+      chmod u+w "$tmp/device-tree.dtb"
+
+      # Adds the calibration blob in the single file matching
+      # vendorfw/u-boot/brcm/NAME_PREFIX-*-NAME_SUFFIX on the EFI system
+      # partition as the property PROPERTY of the radio node the device tree's
+      # alias ALIAS names. Gravity's installer saves the M4 radios' factory
+      # calibration there from macOS, and Gravity's U-Boot adds the same
+      # properties at boot. m1n1 only copies calibration from Apple's device
+      # tree.
+      add_calibration() {
+        local alias=$1 property=$2 name_prefix=$3 name_suffix=$4
+        local files bytes node
+        shopt -s nullglob
+        files=("$esp/vendorfw/u-boot/brcm/$name_prefix-"*"-$name_suffix")
+        shopt -u nullglob
+        if [ "''${#files[@]}" -ne 1 ]; then
+          echo "install-m1n1-boot-bin: found ''${#files[@]} files $name_prefix-*-$name_suffix on $esp, so $alias gets no calibration" >&2
+          return 0
+        fi
+        node=$(fdtget -t s "$tmp/device-tree.dtb" /aliases "$alias")
+        # fdtput takes the property's bytes as separate hexadecimal arguments.
+        mapfile -t bytes < <(od -An -v -tx1 "''${files[0]}" | tr -s ' ' '\n' | grep -v '^$')
+        fdtput -t bx "$tmp/device-tree.dtb" "$node" "$property" "''${bytes[@]}"
+      }
+      add_calibration wifi0 brcm,cal-blob brcmfmac4388 cal.bin
+      add_calibration bluetooth0 brcm,taurus-bf-cal-blob brcmbt4388 bf.bin
+
       mkdir -p "$esp/m1n1"
-      ${mkBootBin} ${m1n1Bin} ${lib.escapeShellArg cfg.deviceTree} "$system" "$esp/m1n1/boot.bin.new" "$tmp/initrd.gz"
+      ${mkBootBin} ${m1n1Bin} "$tmp/device-tree.dtb" "$system" "$esp/m1n1/boot.bin.new" "$tmp/initrd.gz"
 
       if [ -e "$esp/m1n1/boot.bin" ] && cmp -s "$esp/m1n1/boot.bin" "$esp/m1n1/boot.bin.new"; then
         rm "$esp/m1n1/boot.bin.new"
