@@ -8,6 +8,9 @@
     device = "/dev/disk/by-partlabel/nixos";
     allowDiscards = true;
     bypassWorkqueues = true;
+    # The passphrase prompt never gives up. The mini has no screen, so the
+    # passphrase is typed blind, and a failed unlock would mean a power cycle.
+    crypttabExtraOpts = [ "tries=0" ];
   };
 
   fileSystems =
