@@ -70,7 +70,8 @@ writeShellApplication {
     # The keyboard paired in Fedora types the passphrase at NixOS's first boot.
     # Each pairing is a directory /var/lib/bluetooth/ADAPTER/DEVICE with an
     # info file.
-    compgen -G '/var/lib/bluetooth/*/*/info' > /dev/null \
+    pairings=(/var/lib/bluetooth/*/*/info)
+    [ -e "''${pairings[0]}" ] \
       || die "Fedora has no paired Bluetooth device; pair the keyboard in Fedora first"
 
     first=$(sgdisk -F "$disk")
