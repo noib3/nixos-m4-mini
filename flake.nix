@@ -1,6 +1,13 @@
 {
   description = "NixOS on the M4 Mac mini (J773g), on Gravity Linux's kernel and boot chain";
 
+  nixConfig = {
+    extra-substituters = [ "https://cache.sub60.dev/noib3/nixos-m4-mini" ];
+    extra-trusted-public-keys = [
+      "cache.sub60.dev/noib3/nixos-m4-mini-1:cwbk93XcvkO5fZesuTLLpMzDMiPj5vHfukFS3EkwLtE="
+    ];
+  };
+
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -45,6 +52,14 @@
           { nixpkgs.hostPlatform = linuxSystem; }
         ];
       };
+
+      installerSystem = lib.nixosSystem {
+        modules = [
+          self.nixosModules.default
+          ./installer/system.nix
+          { nixpkgs.hostPlatform = linuxSystem; }
+        ];
+      };
     in
     {
       overlays.default = final: _prev: {
@@ -62,6 +77,18 @@
 
       packages.${linuxSystem} = {
         inherit (linuxPkgs) linux-gravity m1n1-gravity;
+        installer-boot-bin = installerSystem.config.system.build.installerBootBin;
+      };
+
+      packages.${darwinSystem} = {
+        install = darwinPkgs.callPackage ./installer/macos.nix {
+          installerBootBin = self.packages.${linuxSystem}.installer-boot-bin;
+        };
+      };
+
+      apps.${darwinSystem}.install = {
+        type = "app";
+        program = lib.getExe self.packages.${darwinSystem}.install;
       };
 
       checks.${linuxSystem} = {

@@ -140,6 +140,37 @@ in
 
     boot.loader.supportsInitrdSecrets = cfg.writeBootBin;
 
+    # A boot.bin written before Gravity's installer saved the radios'
+    # calibration on the EFI system partition, like the one installing from
+    # macOS writes, starts a device tree without it. The bootloader is installed
+    # again and the system reboots, once.
+    systemd.services.m4mini-complete-boot-bin = lib.mkIf cfg.writeBootBin {
+      description = "Add the radios' calibration to boot.bin";
+      wantedBy = [ "multi-user.target" ];
+      unitConfig.RequiresMountsFor = cfg.espMountPoint;
+      serviceConfig.Type = "oneshot";
+      script = ''
+        esp=${lib.escapeShellArg cfg.espMountPoint}
+        attempted=/var/lib/m4mini/calibration-added
+        if [ ! -e /proc/device-tree/aliases/wifi0 ]; then
+          exit 0
+        fi
+        node=$(${lib.getExe' pkgs.coreutils "tr"} -d '\0' < /proc/device-tree/aliases/wifi0)
+        if [ -e "/proc/device-tree$node/brcm,cal-blob" ] || [ -e "$attempted" ]; then
+          exit 0
+        fi
+        shopt -s nullglob
+        files=("$esp/vendorfw/u-boot/brcm/brcmfmac4388-"*"-cal.bin")
+        if [ "''${#files[@]}" -eq 0 ]; then
+          exit 0
+        fi
+        mkdir -p "$(dirname "$attempted")"
+        touch "$attempted"
+        ${lib.getExe installHook} /run/current-system
+        systemctl reboot
+      '';
+    };
+
     system.build.m1n1BootBin = pkgs.runCommand "m1n1-boot.bin" { } ''
       ${mkBootBin} ${m1n1Bin} ${lib.escapeShellArg cfg.deviceTree} ${config.system.build.toplevel} $out
     '';

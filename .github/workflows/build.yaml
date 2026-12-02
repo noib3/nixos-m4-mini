@@ -1,0 +1,32 @@
+name: build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  packages:
+    name: packages
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Nix
+        uses: NixOS/nix-installer-action@main
+        with:
+          extra-conf: |
+            accept-flake-config = true
+      - name: Setup Nix cache
+        uses: sub60/setup-cache@main
+      - name: Build the kernel, m1n1 and the installer
+        run: |
+          nix build --print-build-logs \
+            .#packages.aarch64-linux.linux-gravity \
+            .#packages.aarch64-linux.m1n1-gravity \
+            .#packages.aarch64-linux.installer-boot-bin
