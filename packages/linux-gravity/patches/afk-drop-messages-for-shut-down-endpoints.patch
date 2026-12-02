@@ -1,0 +1,91 @@
+From 93a129b73533df71bb1faaf1f5ed70753e40d726 Mon Sep 17 00:00:00 2001
+From: Riccardo Mazzarini <me@noib3.dev>
+Date: Wed, 2 Dec 2026 11:06:59 +0800
+Subject: [PATCH] drm: apple: afk: Drop messages for endpoints that are shut
+ down
+
+dcp_comp_unbind() shuts each AFK endpoint down and then clears the DCP's
+pointer to the endpoint. When afk_shutdown() times out waiting for the
+firmware's SHUTDOWN_ACK, the firmware can still answer: dcp_recv_msg()
+then passes the cleared pointer to afk_receive_message(), which
+dereferences NULL in the RTKit receive worker. The worker never finishes,
+so apple_rtkit_free() hangs in destroy_workqueue() later in the unbind.
+An answer that arrives between afk_shutdown()'s destroy_workqueue() and
+the pointer being cleared is queued on a destroyed workqueue instead.
+
+Drop messages for a NULL endpoint, and close an endpoint's workqueue to
+new messages under the endpoint's lock before afk_shutdown() destroys it.
+---
+ drivers/gpu/drm/apple/afk.c | 23 +++++++++++++++++++++++
+ drivers/gpu/drm/apple/afk.h |  2 ++
+ 2 files changed, 25 insertions(+)
+
+diff --git a/drivers/gpu/drm/apple/afk.c b/drivers/gpu/drm/apple/afk.c
+index 0e8d12f..23d1d74 100644
+--- a/drivers/gpu/drm/apple/afk.c
++++ b/drivers/gpu/drm/apple/afk.c
+@@ -145,6 +145,8 @@ void afk_cancel_commands(struct apple_dcp_afkep *afkep)
+ 
+ void afk_shutdown(struct apple_dcp_afkep *afkep)
+ {
++	unsigned long flags;
++
+ 	afk_cancel_commands(afkep);
+ 	if (dcp_retirement_is_retired(afkep->dcp))
+ 		goto free_host;
+@@ -157,6 +159,9 @@ void afk_shutdown(struct apple_dcp_afkep *afkep)
+ 	}
+ 
+ free_host:
++	spin_lock_irqsave(&afkep->lock, flags);
++	afkep->shut_down = true;
++	spin_unlock_irqrestore(&afkep->lock, flags);
+ 	destroy_workqueue(afkep->wq);
+ 	kvfree(afkep->compact_rx_data);
+ 	afkep->compact_rx_data = NULL;
+@@ -1503,6 +1508,15 @@ static void afk_receive_message_worker(struct work_struct *work_)
+ int afk_receive_message(struct apple_dcp_afkep *ep, u64 message)
+ {
+ 	struct afk_receive_message_work *work;
++	unsigned long flags;
++
++	/*
++	 * The firmware's answer to a shutdown that timed out can arrive after
++	 * dcp_comp_unbind() cleared the DCP's pointer to the endpoint, and
++	 * dcp_recv_msg() then passes NULL.
++	 */
++	if (!ep)
++		return -ENODEV;
+ 
+ 	// TODO: comment why decoupling from rtkit thread is required here
+ 	work = kzalloc(sizeof(*work), GFP_KERNEL);
+@@ -1512,7 +1526,16 @@ int afk_receive_message(struct apple_dcp_afkep *ep, u64 message)
+ 	work->ep = ep;
+ 	work->message = message;
+ 	INIT_WORK(&work->work, afk_receive_message_worker);
++
++	/* afk_shutdown() closes wq to new messages before destroying wq. */
++	spin_lock_irqsave(&ep->lock, flags);
++	if (ep->shut_down) {
++		spin_unlock_irqrestore(&ep->lock, flags);
++		kfree(work);
++		return -ESHUTDOWN;
++	}
+ 	queue_work(ep->wq, &work->work);
++	spin_unlock_irqrestore(&ep->lock, flags);
+ 
+ 	return 0;
+ }
+diff --git a/drivers/gpu/drm/apple/afk.h b/drivers/gpu/drm/apple/afk.h
+index fecb02d..645da7d 100644
+--- a/drivers/gpu/drm/apple/afk.h
++++ b/drivers/gpu/drm/apple/afk.h
+@@ -204,6 +204,8 @@ struct apple_dcp_afkep {
+ 
+ 	spinlock_t lock;
+ 	u16 qe_seq;
++	/* Whether afk_shutdown() closed wq to new messages. Protected by lock. */
++	bool shut_down;
+ 	bool compact;
+ 
+ 	struct list_head compact_cmds;

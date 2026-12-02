@@ -238,8 +238,7 @@ let
 
   # Fixes for Apple's Wi-Fi firmware in brcmfmac, applied after Gravity's
   # patches. The first two are backports of patches for mainline Linux, and
-  # the third, for Asahi's code, needs the second. A patch goes once the pinned
-  # Gravity kernel has it.
+  # the third, for Asahi's code, needs the second.
   brcmfmacPatches =
     map
       (name: {
@@ -252,9 +251,10 @@ let
         "brcmfmac-join-pref-rssi-delta-bw40"
       ];
 
-  # Fixes for Gravity's own code, applied after its patches. A patch goes once
-  # the pinned Gravity kernel has it.
-  gravityFixPatches =
+  # Fixes for the display engines, applied after Gravity's patches. The first
+  # is for Gravity's M4 device tree, and the second for Asahi's DCP driver as
+  # Gravity carries it.
+  displayPatches =
     map
       (name: {
         inherit name;
@@ -262,6 +262,7 @@ let
       })
       [
         "t8132-external-display-darts-in-cpu-domains"
+        "afk-drop-messages-for-shut-down-endpoints"
       ];
 in
 buildLinux (
@@ -301,7 +302,7 @@ buildLinux (
     ]
     ++ gravityPatches
     ++ brcmfmacPatches
-    ++ gravityFixPatches
+    ++ displayPatches
     ++ args.kernelPatches or [ ];
     extraMeta = {
       branch = lib.versions.majorMinor version;
