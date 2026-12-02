@@ -1,0 +1,58 @@
+From 46e9e0dbb58c7721f689e76567e5148181995cc9 Mon Sep 17 00:00:00 2001
+From: Riccardo Mazzarini <me@noib3.dev>
+Date: Wed, 2 Dec 2026 10:20:26 +0800
+Subject: [PATCH] arm64: dts: apple: t8132: Put the external display DARTs in
+ the CPU domains
+
+The DARTs of the external display engines only respond when the engine's
+CPU power domain is on, the domain that gates the engine's DCP in the ADT.
+Their power-domains point at the FE domain, and while the engine's DCP
+runs, its CPU domain is on anyway. A retired engine's CPU domain is off, so
+a DART access through runtime PM, like the TLB flush when its DCP's DMA
+buffers are freed at shutdown, powers on FE and SYS only and hangs the SoC.
+
+Put each DART in its engine's CPU domain, the child of the FE domain.
+---
+ arch/arm64/boot/dts/apple/t8132.dtsi | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/apple/t8132.dtsi b/arch/arm64/boot/dts/apple/t8132.dtsi
+index e021644..c9a13e7 100644
+--- a/arch/arm64/boot/dts/apple/t8132.dtsi
++++ b/arch/arm64/boot/dts/apple/t8132.dtsi
+@@ -571,7 +571,7 @@
+ 			#iommu-cells = <1>;
+ 			interrupt-parent = <&aic>;
+ 			interrupts = <AIC_IRQ 750 IRQ_TYPE_LEVEL_HIGH>;
+-			power-domains = <&ps_dispext0_fe>;
++			power-domains = <&ps_dispext0_cpu>;
+ 			apple,dma-range = <0x100 0x0 0x10 0x0>;
+ 			status = "disabled";
+ 		};
+@@ -582,7 +582,7 @@
+ 			#iommu-cells = <1>;
+ 			interrupt-parent = <&aic>;
+ 			interrupts = <AIC_IRQ 750 IRQ_TYPE_LEVEL_HIGH>;
+-			power-domains = <&ps_dispext0_fe>;
++			power-domains = <&ps_dispext0_cpu>;
+ 			apple,dma-range = <0x100 0x0 0x10 0x0>;
+ 			status = "disabled";
+ 		};
+@@ -609,7 +609,7 @@
+ 			#iommu-cells = <1>;
+ 			interrupt-parent = <&aic>;
+ 			interrupts = <AIC_IRQ 824 IRQ_TYPE_LEVEL_HIGH>;
+-			power-domains = <&ps_dispext1_fe>;
++			power-domains = <&ps_dispext1_cpu>;
+ 			apple,dma-range = <0x100 0x0 0x10 0x0>;
+ 			status = "disabled";
+ 		};
+@@ -620,7 +620,7 @@
+ 			#iommu-cells = <1>;
+ 			interrupt-parent = <&aic>;
+ 			interrupts = <AIC_IRQ 824 IRQ_TYPE_LEVEL_HIGH>;
+-			power-domains = <&ps_dispext1_fe>;
++			power-domains = <&ps_dispext1_cpu>;
+ 			apple,dma-range = <0x100 0x0 0x10 0x0>;
+ 			status = "disabled";
+ 		};

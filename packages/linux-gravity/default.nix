@@ -251,6 +251,18 @@ let
         "brcmfmac-join-pref-rssi-delta"
         "brcmfmac-join-pref-rssi-delta-bw40"
       ];
+
+  # Fixes for Gravity's own code, applied after its patches. A patch goes once
+  # the pinned Gravity kernel has it.
+  gravityFixPatches =
+    map
+      (name: {
+        inherit name;
+        patch = ./patches/${name}.patch;
+      })
+      [
+        "t8132-external-display-darts-in-cpu-domains"
+      ];
 in
 buildLinux (
   removeAttrs args [
@@ -289,6 +301,7 @@ buildLinux (
     ]
     ++ gravityPatches
     ++ brcmfmacPatches
+    ++ gravityFixPatches
     ++ args.kernelPatches or [ ];
     extraMeta = {
       branch = lib.versions.majorMinor version;
