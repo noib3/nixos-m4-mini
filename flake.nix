@@ -38,15 +38,13 @@
       linuxPkgs = pkgsFor linuxSystem;
       darwinPkgs = pkgsFor darwinSystem;
 
-      mkSystem =
-        modules:
-        lib.nixosSystem {
-          modules = [
-            self.nixosModules.default
-            { nixpkgs.hostPlatform = linuxSystem; }
-          ]
-          ++ modules;
-        };
+      testSystem = lib.nixosSystem {
+        modules = [
+          self.nixosModules.default
+          ./checks/test-system.nix
+          { nixpkgs.hostPlatform = linuxSystem; }
+        ];
+      };
     in
     {
       overlays.default = final: _prev: {
@@ -62,38 +60,15 @@
 
       nixosModules.default = import ./modules { overlay = self.overlays.default; };
 
-      nixosConfigurations = {
-        mini-minimal = mkSystem [ ./hosts/minimal.nix ];
-
-        mini-vm = mkSystem [
-          ./hosts/minimal.nix
-          ./hosts/vm.nix
-          { virtualisation.host.pkgs = darwinPkgs; }
-        ];
-      };
-
       packages.${linuxSystem} = {
         inherit (linuxPkgs) linux-gravity m1n1-gravity;
-        boot-bin = self.nixosConfigurations.mini-minimal.config.system.build.m1n1BootBin;
-        default = self.nixosConfigurations.mini-minimal.config.system.build.toplevel;
-      };
-
-      packages.${darwinSystem} = {
-        mini-vm = self.nixosConfigurations.mini-vm.config.system.build.vm;
-      };
-
-      apps.${darwinSystem} = {
-        mini-vm = {
-          type = "app";
-          program = "${self.packages.${darwinSystem}.mini-vm}/bin/run-mini-vm";
-        };
       };
 
       checks.${linuxSystem} = {
         gravity-pins = linuxPkgs.callPackage ./checks/gravity-pins.nix { inherit inputs; };
         boot-bin-layout = linuxPkgs.callPackage ./checks/boot-bin-layout.nix {
-          system = self.nixosConfigurations.mini-minimal.config.system.build.toplevel;
-          bootBin = self.packages.${linuxSystem}.boot-bin;
+          system = testSystem.config.system.build.toplevel;
+          bootBin = testSystem.config.system.build.m1n1BootBin;
           m1n1 = linuxPkgs.m1n1-gravity;
         };
         vm-boots = linuxPkgs.callPackage ./checks/vm-boots.nix { inherit self; };

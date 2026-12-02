@@ -1,10 +1,11 @@
-# Partitions a disk as the real install does, then boots the minimal system
-# from it directly, as m1n1 does. The first boot uses the system's initrd and
-# answers the LUKS prompt on the console, then installs boot.bin on the disk's
-# EFI system partition. The second boot uses the initrd inside that boot.bin,
-# with its appended secrets, and answers the prompt over SSH from the test
-# driver, through a port QEMU forwards into the VM. Both boots run bluetoothd in
-# the initrd, which has no adapter to find here.
+# Partitions a disk with btrfs subvolumes on LUKS, then boots the test system,
+# set up for that disk and for Bluetooth in the initrd, from it directly, as
+# m1n1 does. The first boot uses the system's initrd and answers the LUKS
+# prompt on the console, then installs boot.bin on the disk's EFI system
+# partition. The second boot uses the initrd inside that boot.bin, with its
+# appended secrets, and answers the prompt over SSH from the test driver,
+# through a port QEMU forwards into the VM. Both boots run bluetoothd in the
+# initrd, which has no adapter to find here.
 {
   lib,
   openssh,
@@ -16,7 +17,32 @@
 }:
 
 let
-  diskLayout = import ../hosts/disk-layout.nix;
+  # The btrfs subvolumes on the LUKS container, and the EFI system partition.
+  fileSystems =
+    let
+      subvolume = name: {
+        device = "/dev/mapper/cryptroot";
+        fsType = "btrfs";
+        options = [
+          "subvol=${name}"
+          "compress=zstd"
+          "noatime"
+        ];
+      };
+    in
+    {
+      "/" = subvolume "@root";
+      "/nix" = subvolume "@nix";
+      "/home" = subvolume "@home";
+      "/boot" = {
+        device = "/dev/disk/gravity-esp";
+        fsType = "vfat";
+        options = [
+          "fmask=0077"
+          "dmask=0077"
+        ];
+      };
+    };
 
   passphrase = "supersecret";
 
@@ -65,8 +91,13 @@ testers.runNixOSTest {
     {
       imports = [
         self.nixosModules.default
-        ../hosts/minimal.nix
+        ./test-system.nix
       ];
+
+      boot.initrd.luks.devices.cryptroot.device = "/dev/disk/by-partlabel/nixos";
+
+      hardware.bluetooth.enable = true;
+      hardware.m4mini.initrdBluetooth.enable = true;
 
       hardware.m4mini.loadVendorFirmware = false;
 
@@ -90,14 +121,14 @@ testers.runNixOSTest {
         };
       };
 
-      # The target disk replaces qemu-vm.nix's root disk image, and the
-      # disk layout's filesystems replace its default ones. The Nix store
-      # stays the host's.
+      # The target disk replaces qemu-vm.nix's root disk image, and its
+      # filesystems replace qemu-vm.nix's default ones. The Nix store stays
+      # the host's.
       virtualisation = {
         diskImage = null;
         useDefaultFilesystems = false;
         mountHostNixStore = true;
-        fileSystems = diskLayout.fileSystems;
+        inherit fileSystems;
         qemu.drives = [ targetDrive ];
         memorySize = 2048;
         # The initrd gets an address on QEMU's user-mode network over DHCP.
@@ -109,8 +140,6 @@ testers.runNixOSTest {
           }
         ];
       };
-
-      services.btrfs.autoScrub.enable = lib.mkForce false;
 
       # qemu-vm.nix turns initrd secrets off at priority 10, since QEMU boots
       # the system's initrd. The mini's boot.bin hook appends them, and the
